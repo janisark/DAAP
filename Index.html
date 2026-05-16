@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Transaction Verifier</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/web3@latest/dist/web3.min.js"></script>
+  <style>
+    .success { color: #22c55e; }
+    .error { color: #ef4444; }
+  </style>
+</head>
+<body class="bg-gray-900 text-white min-h-screen flex flex-col items-center justify-start p-4">
+  <div class="w-full max-w-md space-y-6 mt-10">
+    <h1 class="text-3xl font-bold text-center text-blue-400">BEP-20 Transaction Verifier</h1>
+    
+    <div class="space-y-4">
+      <input id="txHash" type="text" placeholder="Transaction Hash (0x...)" 
+        class="w-full p-3 rounded-lg bg-gray-800 border border-gray-700 focus:border-blue-500 outline-none" />
+
+      <input id="walletAddress" type="text" placeholder="Your Wallet Address (0x...)" 
+        class="w-full p-3 rounded-lg bg-gray-800 border border-gray-700 focus:border-blue-500 outline-none" />
+    </div>
+
+    <button onclick="verifyTransaction()" 
+      class="w-full bg-blue-600 hover:bg-blue-700 transition p-4 rounded-xl font-semibold text-lg">
+      Verify Transaction
+    </button>
+
+    <div id="result" class="text-center text-lg font-semibold min-h-[60px] p-4 rounded-xl"></div>
+
+    <!-- Donation / Receive Section -->
+    <div class="bg-gray-800 rounded-2xl p-6 text-center mt-12">
+      <h2 class="text-xl font-bold mb-3 text-yellow-400">Support This Tool</h2>
+      <h3 class="text-sm text-gray-400 mb-4">Send BNB Here</h3>
+      
+      <!-- High Quality QR Code -->
+      <img src="https://api.qrserver.com/v1/create-qr-code/?data=0x0E4312152f1365f9b6eaFF4a9BEaAb78B05cBf06&size=380x380&color=000000&bgcolor=FFFFFF" 
+           alt="Receive BNB QR Code" 
+           class="mx-auto rounded-2xl shadow-2xl border border-gray-600" />
+      
+      <p class="mt-5 text-sm break-all font-mono text-gray-300 bg-gray-900 p-3 rounded-lg">
+        0x0E4312152f1365f9b6eaFF4a9BEaAb78B05cBf06
+      </p>
+      
+      <div class="flex gap-3 justify-center mt-5">
+        <button onclick="copyAddress()" 
+          class="bg-gray-700 hover:bg-gray-600 px-6 py-3 rounded-xl text-sm font-medium flex-1">
+          📋 Copy Address
+        </button>
+        <button onclick="sendBNB()" 
+          class="bg-yellow-500 hover:bg-yellow-600 px-6 py-3 rounded-xl text-sm font-medium flex-1">
+          Send BNB
+        </button>
+      </div>
+    </div>
+
+    <div class="text-center mt-6">
+      <button onclick="connectWallet()" 
+        class="bg-green-600 hover:bg-green-700 px-8 py-3 rounded-xl font-semibold">
+        Connect Wallet
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const DONATION_ADDRESS = "0x0E4312152f1365f9b6eaFF4a9BEaAb78B05cBf06";
+    let web3;
+
+    async function verifyTransaction() {
+      const txHash = document.getElementById('txHash').value.trim();
+      const wallet = document.getElementById('walletAddress').value.trim();
+      const resultDiv = document.getElementById('result');
+
+      if (!txHash || !wallet) {
+        resultDiv.innerHTML = `<span class="error">Please enter both Transaction Hash and Wallet Address</span>`;
+        return;
+      }
+
+      resultDiv.innerHTML = `<span class="text-blue-400">Verifying transaction...</span>`;
+
+      try {
+        web3 = new Web3("https://bsc-dataseed.binance.org/");
+
+        const receipt = await web3.eth.getTransactionReceipt(txHash);
+
+        if (!receipt) {
+          resultDiv.innerHTML = `<span class="error">Transaction not found or pending.</span>`;
+          return;
+        }
+
+        if (receipt.status === false) {
+          resultDiv.innerHTML = `<span class="error">Transaction failed.</span>`;
+          return;
+        }
+
+        const isTransfer = receipt.logs.some(log => 
+          log.topics[0] === "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef"
+        );
+
+        if (!isTransfer) {
+          resultDiv.innerHTML = `<span class="error">This is not a BEP-20 token transfer.</span>`;
+          return;
+        }
+
+        const walletLower = wallet.toLowerCase();
+        const isRecipient = receipt.logs.some(log => {
+          return log.topics.length > 2 && 
+                 log.topics[2].toLowerCase().includes(walletLower.slice(2));
+        });
+
+        if (isRecipient) {
+          resultDiv.innerHTML = `
+            <span class="success text-xl">✅ Transaction Verified Successfully!</span>
+            <p class="text-sm mt-2 text-gray-400">Tokens were sent to your wallet.</p>
+          `;
+        } else {
+          resultDiv.innerHTML = `<span class="error">Transaction successful but not sent to this wallet.</span>`;
+        }
+
+      } catch (err) {
+        console.error(err);
+        resultDiv.innerHTML = `<span class="error">Error verifying transaction. Please check the hash.</span>`;
+      }
+    }
+
+    function copyAddress() {
+      navigator.clipboard.writeText(DONATION_ADDRESS)
+        .then(() => alert("✅ Address copied successfully!"));
+    }
+
+    async function connectWallet() {
+      if (window.ethereum) {
+        try {
+          await window.ethereum.request({ method: 'eth_requestAccounts' });
+          alert('✅ Wallet connected successfully!');
+        } catch (err) {
+          alert('Connection rejected');
+        }
+      } else {
+        alert('Please install MetaMask or Trust Wallet');
+      }
+    }
+
+    async function sendBNB() {
+      if (!window.ethereum) {
+        alert('MetaMask or Trust Wallet not detected');
+        return;
+      }
+
+      try {
+        web3 = new Web3(window.ethereum);
+        await window.ethereum.request({ method: 'eth_requestAccounts' });
+        const accounts = await web3.eth.getAccounts();
+
+        await web3.eth.sendTransaction({
+          from: accounts[0],
+          to: DONATION_ADDRESS,
+          value: web3.utils.toWei("0.01", "ether")
+        });
+
+        alert('✅ 0.01 BNB sent successfully! Thank you ❤️');
+      } catch (err) {
+        alert('Transaction failed or rejected');
+      }
+    }
+
+    // Auto trim tx hash length
+    document.getElementById('txHash').addEventListener('input', function() {
+      if (this.value.length > 66) this.value = this.value.slice(0, 66);
+    });
+  </script>
+</body>
+</html>
